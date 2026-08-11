@@ -1,0 +1,41 @@
+{
+  "name": "pi-voice-minimal",
+  "version": "0.0.1",
+  "description": "Minimal text-to-speech for the Pi coding agent, powered by the OS speech synthesizer.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "pi-package",
+    "pi",
+    "pi-coding-agent",
+    "extension",
+    "tts",
+    "text-to-speech"
+  ],
+  "author": "Joe Gatt",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gattjoe/pi-voice-minimal.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gattjoe/pi-voice-minimal/issues"
+  },
+  "homepage": "https://github.com/gattjoe/pi-voice-minimal#readme",
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}
