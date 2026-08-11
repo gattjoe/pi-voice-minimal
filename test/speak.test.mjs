@@ -8,7 +8,6 @@ import {
 	cleanTextForSpeech,
 	expandPath,
 	extractLastMessage,
-	firstParagraph,
 	getSpeaker,
 	startSpeaking,
 } from "../speak.ts";
@@ -25,11 +24,14 @@ test("cleanTextForSpeech drops code fences and keeps link labels", () => {
 	assert.match(out, /^Title\n\nSee the docs\./);
 });
 
-test("firstParagraph truncates on a word boundary", () => {
-	assert.equal(firstParagraph("one two\n\nsecond para", 100), "one two");
-	assert.equal(firstParagraph("aaaa bbbb cccc dddd", 12), "aaaa bbbb…");
-	// No space to break on: hard cut rather than overrun.
-	assert.equal(firstParagraph("aaaaaaaaaaaaaaaa", 8), "aaaaaaaa…");
+test("every paragraph of a reply survives to be spoken", () => {
+	// Regression: auto-speak used to keep only the first paragraph, silently
+	// dropping the rest of the answer.
+	const reply = "First para.\n\nSecond para.\n\n- a bullet\n- another\n\nClosing question?";
+	const spoken = cleanTextForSpeech(reply);
+	for (const fragment of ["First para.", "Second para.", "a bullet", "another", "Closing question?"]) {
+		assert.ok(spoken.includes(fragment), `dropped: ${fragment}`);
+	}
 });
 
 test("extractLastMessage reads both event shapes", () => {

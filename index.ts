@@ -2,11 +2,9 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import type { AutocompleteItem } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
-	AUTO_SPEAK_CHARS,
 	cleanTextForSpeech,
 	expandPath,
 	extractLastMessage,
-	firstParagraph,
 	getVoiceConfigPath,
 	loadConfig,
 	saveConfig,
@@ -209,7 +207,7 @@ export default function (pi: ExtensionAPI) {
 
 	pi.on("agent_end", async (event) => {
 		if (!config.enabled) return;
-		const text = firstParagraph(cleanTextForSpeech(extractLastMessage(event)), AUTO_SPEAK_CHARS);
+		const text = cleanTextForSpeech(extractLastMessage(event));
 		if (!text) return;
 		try {
 			await startSpeaking(text, config, reportSpeechError);
