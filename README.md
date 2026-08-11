@@ -78,6 +78,30 @@ Here `~/.pi/voice.spool` is the host side of the very same file. Anything after 
 passed straight to `say` (or `espeak-ng` on a Linux host), so voice and rate are set there — the
 in-container `/voice rate` and `/voice voice` settings apply only to local playback.
 
+### Shaping the voice
+
+`say` takes voice and rate as flags, but pitch only as an inline command embedded in the text.
+`$VOICE_PREFIX` is prepended to every line so you can reach those:
+
+```bash
+VOICE_PREFIX='[[pbas 30]]' ./listen.sh ~/.pi/voice.spool -v Daniel -r 155
+```
+
+`[[pbas N]]` sets pitch baseline — lower is deeper, 20–40 for a flat mechanical register. Pair it
+with a slower rate (145–165) for a measured delivery. `[[pmod 0]]`, which would give a monotone,
+is **ignored by the modern voices** (Daniel and friends); only the pitch and rate knobs land.
+
+macOS only — `espeak-ng` would read the brackets aloud, so leave `VOICE_PREFIX` unset on a Linux
+host and use its own `-p` pitch flag in the pass-through args instead.
+
+Run **one listener per spool file**. Each listener speaks every line, so two of them turn every
+utterance into an overlapping duplicate that sounds like an echo. `listen.sh` refuses to start if
+another one is already watching the same file; to stop a stray:
+
+```bash
+pkill -x -f 'tail -n0 -F ~/.pi/voice.spool'
+```
+
 The spool is an append-only text file. Delete it whenever; the listener picks up from wherever it
 is and never replays the backlog. Typing does not interrupt spooled speech — the barge-in kill
 does not cross the VM boundary.
