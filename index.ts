@@ -4,6 +4,7 @@ import { Type } from "typebox";
 import {
 	AUTO_SPEAK_CHARS,
 	cleanTextForSpeech,
+	expandPath,
 	extractLastMessage,
 	firstParagraph,
 	getVoiceConfigPath,
@@ -154,7 +155,9 @@ export default function (pi: ExtensionAPI) {
 					ctx.ui.notify(value ? `Voice set to ${value}` : "Voice reset to system default", "info");
 					return;
 				case "spool":
-					config.spool = value && value !== "off" ? value : undefined;
+					// Store it resolved: the notify below is the user's only chance to
+					// notice the path is not the shared one the listener is watching.
+					config.spool = value && value !== "off" ? expandPath(value) : undefined;
 					reportedError = undefined;
 					persist(ctx);
 					ctx.ui.notify(

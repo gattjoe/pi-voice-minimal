@@ -56,11 +56,17 @@ ALSA** — so a naive implementation reports success and plays nothing. This ext
 the device and tells you instead.
 
 To get audio anyway, let the container write speech to a file on a shared mount and play it on the
-host. Point `spool` at a path both sides can see:
+host.
+
+**The spool path must be the shared one, not `~`.** Inside the container your home is
+`/home/<you>`, which the host cannot see. Apple `container` mounts the host home at
+`/Users/<you>` instead — a different directory. Use that absolute path in pi:
 
 ```bash
-/voice spool ~/.pi/voice.spool
+/voice spool /Users/you/.pi/voice.spool
 ```
+
+`/voice` echoes back the path it resolved, so check it matches what the listener is watching.
 
 Then on the host, from a checkout of this repo:
 
@@ -68,12 +74,9 @@ Then on the host, from a checkout of this repo:
 ./listen.sh ~/.pi/voice.spool -r 200 -v Samantha
 ```
 
-Anything after the spool path is passed straight to `say` (or `espeak-ng` on a Linux host), so
-voice and rate are set there — the in-container `/voice rate` and `/voice voice` settings apply
-only to local playback.
-
-With Apple `container`, your home directory is already mounted into the machine at the same path,
-so `~/.pi/voice.spool` resolves on both sides with no extra setup.
+Here `~/.pi/voice.spool` is the host side of the very same file. Anything after the spool path is
+passed straight to `say` (or `espeak-ng` on a Linux host), so voice and rate are set there — the
+in-container `/voice rate` and `/voice voice` settings apply only to local playback.
 
 The spool is an append-only text file. Delete it whenever; the listener picks up from wherever it
 is and never replays the backlog. Typing does not interrupt spooled speech — the barge-in kill
