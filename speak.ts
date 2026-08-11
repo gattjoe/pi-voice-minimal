@@ -1,7 +1,7 @@
 import { execFile, type ChildProcess } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export interface VoiceConfig {
 	enabled: boolean;
@@ -20,6 +20,16 @@ const SPEAK_TIMEOUT_MS = 5 * 60 * 1000;
 
 // espeak-ng/say default around 175 wpm; spd-say wants a -100..100 offset instead.
 const DEFAULT_WPM = 175;
+
+/**
+ * Absolute path from user input. A shell would expand `~` and a relative path;
+ * we spawn without one, so an unexpanded `~/x` would silently create a directory
+ * literally named `~` next to wherever pi was launched.
+ */
+export function expandPath(path: string): string {
+	const expanded = path === "~" || path.startsWith("~/") ? join(homedir(), path.slice(1)) : path;
+	return resolve(expanded);
+}
 
 export function getVoiceConfigDir(): string {
 	if (process.env.PI_CODING_AGENT_DIR) return process.env.PI_CODING_AGENT_DIR;
@@ -41,7 +51,10 @@ export function loadConfig(): VoiceConfig {
 			enabled: typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_CONFIG.enabled,
 			voice: typeof raw.voice === "string" && raw.voice.trim() ? raw.voice.trim() : undefined,
 			rate: typeof raw.rate === "number" && Number.isFinite(raw.rate) ? raw.rate : undefined,
-			spool: typeof raw.spool === "string" && raw.spool.trim() ? raw.spool.trim() : undefined,
+			spool:
+				typeof raw.spool === "string" && raw.spool.trim()
+					? expandPath(raw.spool.trim())
+					: undefined,
 		};
 	} catch (err) {
 		console.warn(`[pi-voice-minimal] Ignoring ${path}: ${err instanceof Error ? err.message : err}`);
@@ -199,7 +212,8 @@ export function stopSpeaking(): void {
  * is always one utterance.
  * ponytail: append-only, no barge-in across the boundary. Delete the file anytime.
  */
-export function spoolSpeech(spool: string, text: string): void {
+export function spoolSpeech(spoolPath: string, text: string): void {
+	const spool = expandPath(spoolPath);
 	mkdirSync(dirname(spool), { recursive: true });
 	// Don't double up punctuation on lines that already end a sentence.
 	const line = text.replace(/([.!?:;,])?\s*\n+\s*/g, (_m, punct) => (punct ? `${punct} ` : ". "));

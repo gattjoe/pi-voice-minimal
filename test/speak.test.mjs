@@ -3,8 +3,10 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { homedir } from "node:os";
 import {
 	cleanTextForSpeech,
+	expandPath,
 	extractLastMessage,
 	firstParagraph,
 	getSpeaker,
@@ -63,6 +65,15 @@ test("a Linux box with no sound card fails loudly instead of playing silence", (
 	// only reliable signal. Regression guard: containers used to report success.
 	const noSoundCard = (p) => p === "/usr/bin/espeak-ng";
 	assert.throws(() => getSpeaker("linux", noSoundCard), /No audio device/);
+});
+
+test("spool paths are expanded, never taken literally", () => {
+	// Regression: an unexpanded "~" created a directory named `~` in pi's cwd, so
+	// speech was written where no listener would ever look.
+	assert.equal(expandPath("~/.pi/voice.spool"), join(homedir(), ".pi", "voice.spool"));
+	assert.equal(expandPath("~"), homedir());
+	assert.equal(expandPath("/Users/x/.pi/voice.spool"), "/Users/x/.pi/voice.spool");
+	assert.equal(expandPath("~notatilde/x"), join(process.cwd(), "~notatilde/x"));
 });
 
 test("spool mode writes one line per utterance and needs no backend", async () => {
