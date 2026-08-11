@@ -1,5 +1,5 @@
 import { execFile, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -7,6 +7,8 @@ export interface VoiceConfig {
 	enabled: boolean;
 	voice?: string;
 	rate?: number;
+	/** Append speech to this file instead of playing it — for VMs/containers with no sound card. */
+	spool?: string;
 }
 
 export const DEFAULT_CONFIG: VoiceConfig = { enabled: true };
@@ -39,6 +41,7 @@ export function loadConfig(): VoiceConfig {
 			enabled: typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_CONFIG.enabled,
 			voice: typeof raw.voice === "string" && raw.voice.trim() ? raw.voice.trim() : undefined,
 			rate: typeof raw.rate === "number" && Number.isFinite(raw.rate) ? raw.rate : undefined,
+			spool: typeof raw.spool === "string" && raw.spool.trim() ? raw.spool.trim() : undefined,
 		};
 	} catch (err) {
 		console.warn(`[pi-voice-minimal] Ignoring ${path}: ${err instanceof Error ? err.message : err}`);
@@ -138,6 +141,15 @@ export function getSpeaker(
 		};
 	}
 
+	// No sound card — espeak-ng still exits 0 after failing to open ALSA, so without
+	// this check the extension reports success and plays nothing. Common in VMs and
+	// containers (Apple `container`, Docker, WSL without WSLg).
+	if (!exists("/dev/snd")) {
+		throw new Error(
+			"No audio device (/dev/snd is missing). Running in a container or VM? Set \"spool\" in voice.json and play it on the host — see the README.",
+		);
+	}
+
 	const espeak = LINUX_ESPEAK.find(exists);
 	if (espeak) {
 		// espeak-ng -s takes words per minute directly.
@@ -181,9 +193,40 @@ export function stopSpeaking(): void {
 	current = null;
 }
 
-export function speak(text: string, config: VoiceConfig): Promise<void> {
+/**
+ * One line of text per utterance, appended to the spool file. A listener on the
+ * other side of the mount speaks it. Newlines become sentence breaks so a line
+ * is always one utterance.
+ * ponytail: append-only, no barge-in across the boundary. Delete the file anytime.
+ */
+export function spoolSpeech(spool: string, text: string): void {
+	mkdirSync(dirname(spool), { recursive: true });
+	// Don't double up punctuation on lines that already end a sentence.
+	const line = text.replace(/([.!?:;,])?\s*\n+\s*/g, (_m, punct) => (punct ? `${punct} ` : ". "));
+	appendFileSync(spool, `${line}\n`, "utf-8");
+}
+
+/**
+ * Hand `text` to the speech backend.
+ *
+ * Resolves once speech has *started* (spooled, or the player process spawned) —
+ * not when it finishes, so a caller never blocks on playback. Rejects if there is
+ * no usable backend or the player fails to launch. A failure that only shows up
+ * after launch goes to `onError`, because silence with no explanation is the one
+ * outcome this extension must never produce.
+ */
+export function startSpeaking(
+	text: string,
+	config: VoiceConfig,
+	onError?: (err: unknown) => void,
+): Promise<void> {
 	const speech = text.trim().slice(0, MAX_SPEAK_CHARS);
 	if (!speech) return Promise.resolve();
+
+	if (config.spool) {
+		spoolSpeech(config.spool, speech);
+		return Promise.resolve();
+	}
 
 	const speaker = getSpeaker();
 	stopSpeaking();
@@ -197,10 +240,11 @@ export function speak(text: string, config: VoiceConfig): Promise<void> {
 			(err) => {
 				if (current === child) current = null;
 				// A kill from stopSpeaking() is a normal barge-in, not a failure.
-				if (err && !child.killed) reject(err);
-				else resolve();
+				if (err && !child.killed) onError?.(err);
 			},
 		);
 		current = child;
+		child.once("spawn", resolve);
+		child.once("error", reject);
 	});
 }

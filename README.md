@@ -27,6 +27,7 @@ Requires Node ≥ 22.18 (Pi's own requirement).
 | `/voice on` / `/voice off` | Enable or disable all speech |
 | `/voice rate 220` | Words per minute (50–500; omit to use the system default) |
 | `/voice voice Samantha` | Pick a voice; `/voice voice` with no name resets to the default |
+| `/voice spool <path>` | Send speech to another machine (see below); `/voice spool off` to stop |
 | `alt+v` | Toggle speech on/off |
 
 A `♪` in the status bar shows whether speech is on. Typing anything stops playback immediately, so
@@ -47,6 +48,37 @@ espeak-ng --voices
 The agent calls this when you ask it to say something aloud. It takes `text`, plus optional `voice`
 and `rate` overrides, and returns immediately while the audio plays.
 
+## Running pi in a container or VM
+
+Containers have no sound card. Apple's [`container`](https://github.com/apple/container),
+Docker, and WSL without WSLg all lack `/dev/snd`, and `espeak-ng` **exits 0 after failing to open
+ALSA** — so a naive implementation reports success and plays nothing. This extension checks for
+the device and tells you instead.
+
+To get audio anyway, let the container write speech to a file on a shared mount and play it on the
+host. Point `spool` at a path both sides can see:
+
+```bash
+/voice spool ~/.pi/voice.spool
+```
+
+Then on the host, from a checkout of this repo:
+
+```bash
+./listen.sh ~/.pi/voice.spool -r 200 -v Samantha
+```
+
+Anything after the spool path is passed straight to `say` (or `espeak-ng` on a Linux host), so
+voice and rate are set there — the in-container `/voice rate` and `/voice voice` settings apply
+only to local playback.
+
+With Apple `container`, your home directory is already mounted into the machine at the same path,
+so `~/.pi/voice.spool` resolves on both sides with no extra setup.
+
+The spool is an append-only text file. Delete it whenever; the listener picks up from wherever it
+is and never replays the backlog. Typing does not interrupt spooled speech — the barge-in kill
+does not cross the VM boundary.
+
 ## Configuration
 
 Settings live in `voice.json`, resolved in this order:
@@ -59,9 +91,12 @@ Settings live in `voice.json`, resolved in this order:
 {
   "enabled": true,
   "voice": "Samantha",
-  "rate": 200
+  "rate": 200,
+  "spool": "/Users/you/.pi/voice.spool"
 }
 ```
+
+`spool` is optional and only for the container case above; leave it out to play locally.
 
 `/voice` writes this file for you. A malformed file is ignored with a warning rather than breaking
 your session.

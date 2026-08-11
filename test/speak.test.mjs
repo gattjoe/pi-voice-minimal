@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
 	cleanTextForSpeech,
 	extractLastMessage,
 	firstParagraph,
 	getSpeaker,
+	startSpeaking,
 } from "../speak.ts";
 
-const has = (...paths) => (p) => paths.includes(p);
+// Linux backends are only reachable when a sound card exists, so /dev/snd is
+// part of every "present" set below.
+const has = (...paths) => (p) => [...paths, "/dev/snd"].includes(p);
 const none = () => false;
 
 test("cleanTextForSpeech drops code fences and keeps link labels", () => {
@@ -47,7 +53,27 @@ test("Linux prefers espeak-ng, falls back to spd-say, else throws", () => {
 	assert.equal(spd.cmd, "/usr/bin/spd-say");
 	assert.equal(spd.args("hi")[0], "-w", "spd-say must wait for playback");
 
-	assert.throws(() => getSpeaker("linux", none), /No speech backend/);
+	// Sound card present, but nothing installed to drive it.
+	assert.throws(() => getSpeaker("linux", (p) => p === "/dev/snd"), /No speech backend/);
+	assert.throws(() => getSpeaker("linux", none), /No audio device/);
+});
+
+test("a Linux box with no sound card fails loudly instead of playing silence", () => {
+	// espeak-ng exits 0 after failing to open ALSA, so a missing /dev/snd is the
+	// only reliable signal. Regression guard: containers used to report success.
+	const noSoundCard = (p) => p === "/usr/bin/espeak-ng";
+	assert.throws(() => getSpeaker("linux", noSoundCard), /No audio device/);
+});
+
+test("spool mode writes one line per utterance and needs no backend", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pi-voice-spool-"));
+	const spool = join(dir, "nested", "voice.spool");
+
+	await startSpeaking("first line\n\nsecond line", { enabled: true, spool });
+	await startSpeaking("Already punctuated.\nNext bit", { enabled: true, spool });
+
+	const lines = (await readFile(spool, "utf-8")).split("\n").filter(Boolean);
+	assert.deepEqual(lines, ["first line. second line", "Already punctuated. Next bit"]);
 });
 
 test("spd-say rate maps wpm to its -100..100 scale and clamps", () => {
