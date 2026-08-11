@@ -9,17 +9,18 @@ import {
 	getVoiceConfigPath,
 	loadConfig,
 	saveConfig,
-	speak,
+	startSpeaking,
 	stopSpeaking,
 	type VoiceConfig,
 } from "./speak.ts";
 
-const SUBCOMMANDS = ["on", "off", "rate", "voice"];
+const SUBCOMMANDS = ["on", "off", "rate", "voice", "spool"];
 
 function describe(config: VoiceConfig): string {
 	const bits = [config.enabled ? "on" : "off"];
 	if (config.voice) bits.push(`voice ${config.voice}`);
 	bits.push(config.rate ? `${config.rate} wpm` : "default rate");
+	if (config.spool) bits.push(`spooling to ${config.spool}`);
 	return bits.join(" · ");
 }
 
@@ -31,6 +32,17 @@ export default function (pi: ExtensionAPI) {
 		if (!currentCtx) return;
 		const theme = currentCtx.ui.theme;
 		currentCtx.ui.setStatus("voice", theme.fg(config.enabled ? "success" : "dim", "♪"));
+	}
+
+	// Speech failures are reported once per session — a missing sound card would
+	// otherwise repeat on every single turn.
+	let reportedError: string | undefined;
+	function reportSpeechError(err: unknown) {
+		const message = err instanceof Error ? err.message : String(err);
+		if (message === reportedError) return;
+		reportedError = message;
+		if (currentCtx) currentCtx.ui.notify(`Speech failed: ${message}`, "error");
+		else console.warn("[pi-voice-minimal]", message);
 	}
 
 	function persist(ctx: ExtensionContext) {
@@ -72,10 +84,24 @@ export default function (pi: ExtensionAPI) {
 			}
 
 			const text = cleanTextForSpeech(params.text);
-			// Fire and forget — a dead synthesizer must not stall or fail the turn.
-			speak(text, { ...config, voice: params.voice ?? config.voice, rate: params.rate ?? config.rate }).catch(
-				(err) => console.warn("[pi-voice-minimal]", err instanceof Error ? err.message : err),
-			);
+			const settings = {
+				...config,
+				voice: params.voice ?? config.voice,
+				rate: params.rate ?? config.rate,
+			};
+
+			// Awaited only far enough to catch a broken backend — the agent must be told
+			// the truth about whether audio happened, not just that we tried.
+			try {
+				await startSpeaking(text, settings, reportSpeechError);
+			} catch (err) {
+				const message = err instanceof Error ? err.message : String(err);
+				reportSpeechError(err);
+				return {
+					content: [{ type: "text" as const, text: `Could not speak: ${message}` }],
+					details: { spoken: false },
+				};
+			}
 
 			const preview = text.length > 80 ? `${text.slice(0, 80)}…` : text;
 			return {
@@ -88,7 +114,7 @@ export default function (pi: ExtensionAPI) {
 	// ── /voice ────────────────────────────────────────────────────
 
 	pi.registerCommand("voice", {
-		description: "Show or change speech settings (on, off, rate <wpm>, voice <name>)",
+		description: "Show or change speech settings (on, off, rate <wpm>, voice <name>, spool <path|off>)",
 		getArgumentCompletions: (prefix: string): AutocompleteItem[] | null => {
 			const items = SUBCOMMANDS.filter((s) => s.startsWith(prefix)).map((s) => ({
 				value: s,
@@ -126,6 +152,17 @@ export default function (pi: ExtensionAPI) {
 					config.voice = value || undefined;
 					persist(ctx);
 					ctx.ui.notify(value ? `Voice set to ${value}` : "Voice reset to system default", "info");
+					return;
+				case "spool":
+					config.spool = value && value !== "off" ? value : undefined;
+					reportedError = undefined;
+					persist(ctx);
+					ctx.ui.notify(
+						config.spool
+							? `Spooling speech to ${config.spool} — run listen.sh there to hear it`
+							: "Spooling off; speaking locally",
+						"info",
+					);
 					return;
 				default:
 					ctx.ui.notify(`Unknown option "${sub}". Try: ${SUBCOMMANDS.join(", ")}`, "error");
@@ -171,8 +208,10 @@ export default function (pi: ExtensionAPI) {
 		if (!config.enabled) return;
 		const text = firstParagraph(cleanTextForSpeech(extractLastMessage(event)), AUTO_SPEAK_CHARS);
 		if (!text) return;
-		speak(text, config).catch((err) =>
-			console.warn("[pi-voice-minimal]", err instanceof Error ? err.message : err),
-		);
+		try {
+			await startSpeaking(text, config, reportSpeechError);
+		} catch (err) {
+			reportSpeechError(err);
+		}
 	});
 }
