@@ -15,7 +15,6 @@ export const DEFAULT_CONFIG: VoiceConfig = { enabled: true };
 
 // Speech longer than this is almost never wanted; the cap also bounds argv size.
 export const MAX_SPEAK_CHARS = 4000;
-export const AUTO_SPEAK_CHARS = 600;
 const SPEAK_TIMEOUT_MS = 5 * 60 * 1000;
 
 // espeak-ng/say default around 175 wpm; spd-say wants a -100..100 offset instead.
@@ -94,15 +93,6 @@ export function cleanTextForSpeech(text: string): string {
 		.replace(/[ \t]{2,}/g, " ") // collapse leftover spacing
 		.replace(/\n{3,}/g, "\n\n")
 		.trim();
-}
-
-/** First paragraph, truncated on a word boundary. */
-export function firstParagraph(text: string, cap: number): string {
-	const para = text.split(/\n\s*\n/)[0]?.trim() ?? "";
-	if (para.length <= cap) return para;
-	const cut = para.slice(0, cap);
-	const space = cut.lastIndexOf(" ");
-	return `${(space > cap / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
 /** Text of the last assistant message in an agent_end / turn_end / message_end event. */
